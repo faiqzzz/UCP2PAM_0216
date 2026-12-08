@@ -8,6 +8,10 @@ import com.example.ternakku.data.remote.AuthInterceptor
 import com.example.ternakku.data.remote.NetworkClientFactory
 import com.example.ternakku.data.remote.api.AuthApiService
 import com.example.ternakku.data.remote.api.HewanApiService
+import com.example.ternakku.data.repository.AuthRepositoryImpl
+import com.example.ternakku.data.repository.HewanRepositoryImpl
+import com.example.ternakku.domain.repository.AuthRepository
+import com.example.ternakku.domain.repository.HewanRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +32,8 @@ interface AppContainer {
     val retrofit: Retrofit
     val authApiService: AuthApiService
     val hewanApiService: HewanApiService
+    val authRepository: AuthRepository
+    val hewanRepository: HewanRepository
 }
 
 /**
@@ -82,5 +88,21 @@ class DefaultAppContainer(
 
     override val hewanApiService: HewanApiService by lazy {
         retrofit.create(HewanApiService::class.java)
+    }
+
+    override val authRepository: AuthRepository by lazy {
+        AuthRepositoryImpl(
+            authApiService = authApiService,
+            sessionManager = sessionManager,
+            apiErrorParser = apiErrorParser
+        )
+    }
+
+    override val hewanRepository: HewanRepository by lazy {
+        HewanRepositoryImpl(
+            hewanApiService = hewanApiService,
+            sessionManager = sessionManager,
+            apiErrorParser = apiErrorParser
+        )
     }
 }
