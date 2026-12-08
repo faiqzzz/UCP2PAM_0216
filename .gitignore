@@ -1,0 +1,38 @@
+# IDE
+/.idea/
+*.iml
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Android local configuration
+local.properties
+/local.properties
+.gradle
+.gradle/
+/build
+**/build/
+
+# Native build and captures
+/captures
+.externalNativeBuild
+.cxx
+
+# Android signing
+*.jks
+*.keystore
+keystore.properties
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Logs and OS files
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
