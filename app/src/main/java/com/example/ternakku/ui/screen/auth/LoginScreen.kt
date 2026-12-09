@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,8 +74,14 @@ fun LoginScreen(
     initialEmail: String = ""
 ) {
     val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
-    var email by rememberSaveable(initialEmail) { mutableStateOf(initialEmail) }
+    var email by rememberSaveable { mutableStateOf(initialEmail) }
     var password by remember { mutableStateOf("") }
+
+    LaunchedEffect(initialEmail) {
+        if (initialEmail.isNotBlank() && email != initialEmail) {
+            email = initialEmail
+        }
+    }
 
     LoginContent(
         uiState = uiState,

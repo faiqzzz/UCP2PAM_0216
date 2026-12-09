@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.ternakku.domain.common.ApiResult
 import com.example.ternakku.domain.model.Account
@@ -67,7 +68,10 @@ class LoginScreenTest {
         composeRule.onNodeWithContentDescription("Tampilkan password").assertIsDisplayed()
 
         // Callback navigasi ke Register
-        composeRule.onNodeWithTag(AuthTestTags.LOGIN_NAVIGATE_REGISTER).performClick()
+        composeRule.onNodeWithTag(AuthTestTags.LOGIN_NAVIGATE_REGISTER)
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         assertTrue(navigateToRegisterClicked)
     }
 
@@ -121,9 +125,15 @@ class LoginScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag(AuthTestTags.LOGIN_EMAIL_FIELD).performTextInput("peternak@ternakku.local")
-        composeRule.onNodeWithTag(AuthTestTags.LOGIN_PASSWORD_FIELD).performTextInput("PasswordAman123")
-        composeRule.onNodeWithTag(AuthTestTags.LOGIN_SUBMIT_BUTTON).performClick()
+        composeRule.onNodeWithTag(AuthTestTags.LOGIN_EMAIL_FIELD)
+            .performScrollTo()
+            .performTextInput("peternak@ternakku.local")
+        composeRule.onNodeWithTag(AuthTestTags.LOGIN_PASSWORD_FIELD)
+            .performScrollTo()
+            .performTextInput("PasswordAman123")
+        composeRule.onNodeWithTag(AuthTestTags.LOGIN_SUBMIT_BUTTON)
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         assertEquals("peternak@ternakku.local", submittedEmail)

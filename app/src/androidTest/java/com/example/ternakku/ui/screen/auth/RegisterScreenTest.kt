@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.ternakku.domain.common.ApiResult
 import com.example.ternakku.domain.model.Account
@@ -70,7 +71,10 @@ class RegisterScreenTest {
         composeRule.onNodeWithContentDescription("Tampilkan password").assertIsDisplayed().performClick()
         composeRule.onNodeWithContentDescription("Sembunyikan password").assertIsDisplayed()
 
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_NAVIGATE_LOGIN).performClick()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_NAVIGATE_LOGIN)
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         assertTrue(navigateToLoginClicked)
     }
 
@@ -138,17 +142,30 @@ class RegisterScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME_FIELD).performTextInput("peternak_baru")
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_EMAIL_FIELD).performTextInput("baru@ternakku.local")
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_PASSWORD_FIELD).performTextInput("PasswordAman123")
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_SUBMIT_BUTTON).performClick()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_USERNAME_FIELD)
+            .performScrollTo()
+            .performTextInput("peternak_baru")
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_EMAIL_FIELD)
+            .performScrollTo()
+            .performTextInput("baru@ternakku.local")
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_PASSWORD_FIELD)
+            .performScrollTo()
+            .performTextInput("PasswordAman123")
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_SUBMIT_BUTTON)
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
         assertEquals("peternak_baru", submittedUsername)
         assertEquals("baru@ternakku.local", submittedEmail)
-        composeRule.onNodeWithTag(AuthTestTags.AUTH_SUCCESS_BANNER).assertIsDisplayed()
+        composeRule.onNodeWithTag(AuthTestTags.AUTH_SUCCESS_BANNER)
+            .performScrollTo()
+            .assertIsDisplayed()
 
-        composeRule.onNodeWithTag(AuthTestTags.REGISTER_NAVIGATE_LOGIN).performClick()
+        composeRule.onNodeWithTag(AuthTestTags.REGISTER_NAVIGATE_LOGIN)
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         assertEquals("baru@ternakku.local", returnedPrefilledEmail)
     }
 
