@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class HewanValidatorTest {
 
@@ -179,6 +180,48 @@ class HewanValidatorTest {
         )
         assertFalse(invalidCalendar.isValid)
         assertNotNull(invalidCalendar.tanggalLahirError)
+    }
+
+    @Test
+    fun validate_yesterdayTodayAndTomorrowBirthDates_enforcesNoFutureDateRule() {
+        val referenceToday = LocalDate.of(2026, 5, 10)
+
+        val yesterday = HewanValidator.validate(
+            nama = "Sapi Limousin",
+            jenis = "Sapi",
+            hargaInput = "20000000",
+            tanggalLahirInput = "2026-05-09",
+            statusInput = "tersedia",
+            today = referenceToday
+        )
+        assertTrue(yesterday.isValid)
+        assertNull(yesterday.tanggalLahirError)
+        assertEquals("2026-05-09", yesterday.validatedData?.tanggalLahir)
+
+        val today = HewanValidator.validate(
+            nama = "Sapi Limousin",
+            jenis = "Sapi",
+            hargaInput = "20000000",
+            tanggalLahirInput = "2026-05-10",
+            statusInput = "tersedia",
+            today = referenceToday
+        )
+        assertTrue(today.isValid)
+        assertNull(today.tanggalLahirError)
+        assertEquals("2026-05-10", today.validatedData?.tanggalLahir)
+
+        val tomorrow = HewanValidator.validate(
+            nama = "Sapi Limousin",
+            jenis = "Sapi",
+            hargaInput = "20000000",
+            tanggalLahirInput = "2026-05-11",
+            statusInput = "tersedia",
+            today = referenceToday
+        )
+        assertFalse(tomorrow.isValid)
+        assertNotNull(tomorrow.tanggalLahirError)
+        assertEquals("Tanggal lahir tidak boleh melebihi hari ini", tomorrow.tanggalLahirError)
+        assertNull(tomorrow.validatedData)
     }
 
     @Test

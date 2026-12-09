@@ -1,23 +1,12 @@
 package com.example.ternakku.ui.screen.auth
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,9 +30,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ternakku.R
-import com.example.ternakku.ui.screen.auth.components.AuthBrandHero
 import com.example.ternakku.ui.screen.auth.components.AuthErrorMessage
 import com.example.ternakku.ui.screen.auth.components.AuthHeader
+import com.example.ternakku.ui.screen.auth.components.AuthPhotoScreenLayout
 import com.example.ternakku.ui.screen.auth.components.AuthPrimaryButton
 import com.example.ternakku.ui.screen.auth.components.AuthTestTags
 import com.example.ternakku.ui.screen.auth.components.AuthTextField
@@ -129,125 +118,93 @@ fun LoginContent(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
-    val scrollState = rememberScrollState()
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxSize()
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                AuthBrandHero(
-                    tagline = "Kelola peternakanmu\ndengan lebih mudah",
-                    showPastureIllustration = true
-                )
+    AuthPhotoScreenLayout(
+        backgroundRes = R.drawable.ternakku_login_background,
+        tagline = "Kelola peternakanmu\ndengan lebih mudah",
+        photoWindowHeight = 188.dp,
+        photoContainerFraction = 0.62f,
+        photoVerticalBias = 0.55f,
+        modifier = modifier
+    ) {
+        AuthHeader(
+            title = "Masuk ke Akun",
+            subtitle = "Lanjutkan untuk mengelola ternakmu."
+        )
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 4.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        AuthHeader(
-                            title = "Masuk ke Akun",
-                            subtitle = "Lanjutkan untuk mengelola ternakmu."
-                        )
+        uiState.errorMessage?.let { message ->
+            AuthErrorMessage(message = message)
+        }
 
-                        uiState.errorMessage?.let { message ->
-                            AuthErrorMessage(message = message)
-                        }
+        AuthTextField(
+            value = email,
+            onValueChange = onEmailChange,
+            label = "Email",
+            placeholder = "contoh@email.com",
+            errorMessage = uiState.emailError,
+            enabled = !uiState.isLoading,
+            leadingIconRes = R.drawable.ic_email,
+            keyboardType = KeyboardType.Email,
+            imeAction = ImeAction.Next,
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) }
+            ),
+            fieldTestTag = AuthTestTags.LOGIN_EMAIL_FIELD
+        )
 
-                        AuthTextField(
-                            value = email,
-                            onValueChange = onEmailChange,
-                            label = "Email",
-                            placeholder = "contoh@email.com",
-                            errorMessage = uiState.emailError,
-                            enabled = !uiState.isLoading,
-                            leadingIconRes = R.drawable.ic_email,
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                            ),
-                            fieldTestTag = AuthTestTags.LOGIN_EMAIL_FIELD
-                        )
-
-                        PasswordTextField(
-                            value = password,
-                            onValueChange = onPasswordChange,
-                            label = "Password",
-                            placeholder = "Masukkan password Anda",
-                            errorMessage = uiState.passwordError,
-                            enabled = !uiState.isLoading,
-                            leadingIconRes = R.drawable.ic_lock,
-                            imeAction = ImeAction.Done,
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    if (!uiState.isLoading) {
-                                        onLoginClick()
-                                    }
-                                }
-                            ),
-                            fieldTestTag = AuthTestTags.LOGIN_PASSWORD_FIELD
-                        )
-
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        AuthPrimaryButton(
-                            text = "Masuk",
-                            loadingText = "Memproses...",
-                            isLoading = uiState.isLoading,
-                            onClick = {
-                                focusManager.clearFocus()
-                                onLoginClick()
-                            },
-                            buttonTestTag = AuthTestTags.LOGIN_SUBMIT_BUTTON
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Belum punya akun?",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            TextButton(
-                                onClick = onNavigateToRegister,
-                                enabled = !uiState.isLoading,
-                                modifier = Modifier.testTag(AuthTestTags.LOGIN_NAVIGATE_REGISTER)
-                            ) {
-                                Text(
-                                    text = "Daftar",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+        PasswordTextField(
+            value = password,
+            onValueChange = onPasswordChange,
+            label = "Password",
+            placeholder = "Masukkan password Anda",
+            errorMessage = uiState.passwordError,
+            enabled = !uiState.isLoading,
+            leadingIconRes = R.drawable.ic_lock,
+            imeAction = ImeAction.Done,
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    focusManager.clearFocus()
+                    if (!uiState.isLoading) {
+                        onLoginClick()
                     }
                 }
+            ),
+            fieldTestTag = AuthTestTags.LOGIN_PASSWORD_FIELD
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        AuthPrimaryButton(
+            text = "Masuk",
+            loadingText = "Memproses...",
+            isLoading = uiState.isLoading,
+            onClick = {
+                focusManager.clearFocus()
+                onLoginClick()
+            },
+            buttonTestTag = AuthTestTags.LOGIN_SUBMIT_BUTTON
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Belum punya akun?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onNavigateToRegister,
+                enabled = !uiState.isLoading,
+                modifier = Modifier.testTag(AuthTestTags.LOGIN_NAVIGATE_REGISTER)
+            ) {
+                Text(
+                    text = "Daftar",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

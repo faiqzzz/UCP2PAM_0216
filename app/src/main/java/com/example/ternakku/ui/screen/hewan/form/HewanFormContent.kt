@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,6 +60,9 @@ import com.example.ternakku.ui.components.HewanFormSkeleton
 import com.example.ternakku.ui.screen.hewan.components.HewanEmptyState
 import com.example.ternakku.ui.screen.hewan.components.HewanErrorBanner
 import com.example.ternakku.ui.screen.hewan.components.HewanTestTags
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,8 +95,21 @@ fun HewanFormContent(
         !isEditMissingInitialData
 
     if (showDatePicker) {
+        val today = remember { LocalDate.now() }
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = DateUtils.isoDateToUtcMillis(uiState.tanggalLahirInput)
+            initialSelectedDateMillis = DateUtils.isoDateToUtcMillis(uiState.tanggalLahirInput),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    val selectedDate = Instant.ofEpochMilli(utcTimeMillis)
+                        .atZone(ZoneOffset.UTC)
+                        .toLocalDate()
+                    return !selectedDate.isAfter(today)
+                }
+
+                override fun isSelectableYear(year: Int): Boolean {
+                    return year <= today.year
+                }
+            }
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },

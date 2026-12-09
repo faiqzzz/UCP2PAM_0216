@@ -2,6 +2,7 @@ package com.example.ternakku.domain.validation
 
 import com.example.ternakku.domain.model.StatusHewan
 import com.example.ternakku.domain.util.DateUtils
+import java.time.LocalDate
 
 /**
  * Payload input data hewan yang sudah tervalidasi, di-trim, dan siap dikirim ke lapisan Repository.
@@ -52,7 +53,8 @@ object HewanValidator {
         jenis: String,
         hargaInput: String,
         tanggalLahirInput: String? = null,
-        statusInput: String? = StatusHewan.TERSEDIA.apiValue
+        statusInput: String? = StatusHewan.TERSEDIA.apiValue,
+        today: LocalDate = LocalDate.now()
     ): HewanValidationResult {
         val trimmedHarga = hargaInput.trim()
         val parsedHarga = trimmedHarga.toIntOrNull()
@@ -70,7 +72,8 @@ object HewanValidator {
             validHarga = parsedHarga?.takeIf { hargaError == null },
             hargaError = hargaError,
             tanggalLahirInput = tanggalLahirInput,
-            statusInput = statusInput
+            statusInput = statusInput,
+            today = today
         )
     }
 
@@ -82,7 +85,8 @@ object HewanValidator {
         jenis: String,
         harga: Int?,
         tanggalLahirInput: String? = null,
-        statusInput: String? = StatusHewan.TERSEDIA.apiValue
+        statusInput: String? = StatusHewan.TERSEDIA.apiValue,
+        today: LocalDate = LocalDate.now()
     ): HewanValidationResult {
         val hargaError = when {
             harga == null -> "Harga wajib diisi"
@@ -96,7 +100,8 @@ object HewanValidator {
             validHarga = harga?.takeIf { hargaError == null },
             hargaError = hargaError,
             tanggalLahirInput = tanggalLahirInput,
-            statusInput = statusInput
+            statusInput = statusInput,
+            today = today
         )
     }
 
@@ -106,7 +111,8 @@ object HewanValidator {
         validHarga: Int?,
         hargaError: String?,
         tanggalLahirInput: String?,
-        statusInput: String?
+        statusInput: String?,
+        today: LocalDate
     ): HewanValidationResult {
         val trimmedNama = nama.trim()
         val trimmedJenis = jenis.trim()
@@ -128,10 +134,16 @@ object HewanValidator {
             trimmedTanggal.isNullOrEmpty() -> null to null
             else -> {
                 val parsedDate = DateUtils.parseIsoDate(trimmedTanggal)
-                if (parsedDate == null) {
-                    null to "Format tanggal salah (gunakan yyyy-MM-dd yang valid)"
-                } else {
-                    DateUtils.formatIsoDate(parsedDate) to null
+                when {
+                    parsedDate == null -> {
+                        null to "Format tanggal salah (gunakan yyyy-MM-dd yang valid)"
+                    }
+                    parsedDate.isAfter(today) -> {
+                        null to "Tanggal lahir tidak boleh melebihi hari ini"
+                    }
+                    else -> {
+                        DateUtils.formatIsoDate(parsedDate) to null
+                    }
                 }
             }
         }
