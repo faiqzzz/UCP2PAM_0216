@@ -1,535 +1,309 @@
-# TERNAKKU ANDROID ARCHITECTURE BLUEPRINT (REVISED)
+# TERNAKKU ANDROID — AS-BUILT ARCHITECTURE DOCUMENTATION
 
-**Proyek:** TernakKU — Aplikasi Android Manajemen Katalog Hewan Ternak  
-**Path Project Android:** `C:\Users\Pro Laptop\AndroidStudioProjects\TernakKU`  
-**Acuan Kontrak Backend:** `TERNakku_API_INTEGRATION_SPEC.md` (Express `4.22.1`, Sequelize `6.37.8`, MariaDB/MySQL, JWT `HS256`)  
-**Target Eksekusi & Pengujian:** **Android Studio Emulator Only** (`minSdk 24`, `targetSdk 37`, `compileSdk 37`)  
-**Status Dokumen:** Pedoman Arsitektur Pra-Implementasi *(Revisi Review 1 — Belum ada perubahan kode sumber, dependency, maupun eksekusi Gradle Sync)*
+- **Status Dokumen:** **As-Built Architecture Documentation (Final)**
+- **Project Android:** `C:\Users\Pro Laptop\AndroidStudioProjects\TernakKU` (`applicationId`: `com.example.ternakku`)
+- **Repository:** `https://github.com/faiqzzz/UCP2PAM_0216` (`main` = Android, `backend` = Node.js/Express API)
+- **Target SDK & Build:** `Gradle 9.6.0`, `AGP 9.4.1`, `Kotlin 2.2.10`, `Compose BOM 2026.02.01`, `minSdk 24`, `targetSdk 37`, `compileSdk 37`, Java `11` + Core Library Desugaring `2.1.5`
+
+Dokumen ini merupakan dokumentasi arsitektur **as-built** yang mencerminkan implementasi aktual aplikasi Android **TernakKU** pada branch `main` (konsisten dengan `README.md` dan seluruh source code final).
 
 ---
 
 ## Daftar Isi
 
-1. [Evaluasi Kesesuaian Pendekatan terhadap Project Aktual](#1-evaluasi-kesesuaian-pendekatan-terhadap-project-aktual)
-2. [Konfigurasi Lingkungan Jaringan & Keamanan (Emulator-Only)](#2-konfigurasi-lingkungan-jaringan--keamanan-emulator-only)
-3. [Struktur Package dan Folder Final](#3-struktur-package-dan-folder-final)
+1. [Ringkasan Arsitektur & Pola Desain](#1-ringkasan-arsitektur--pola-desain)
+2. [Konfigurasi Jaringan, Build Variants, & Keamanan](#2-konfigurasi-jaringan-build-variants--keamanan)
+3. [Struktur Package dan File Aktual](#3-struktur-package-dan-file-aktual)
 4. [Tanggung Jawab Setiap Layer dan Class](#4-tanggung-jawab-setiap-layer-dan-class)
-5. [Rancangan SessionManager & Alur Authentication JWT (Bebas Race Condition)](#5-rancangan-sessionmanager--alur-authentication-jwt-bebas-race-condition)
-6. [Rancangan Alur CRUD (+ Search) Hewan, Date Handling, & Protokol DELETE](#6-rancangan-alur-crud--search-hewan-date-handling--protokol-delete)
-7. [Rancangan UI State dan Error Handling](#7-rancangan-ui-state-dan-error-handling)
-8. [Daftar Kandidat Dependency & Prosedur Verifikasi Build](#8-daftar-kandidat-dependency--prosedur-verifikasi-build)
-9. [Rancangan Konfigurasi AndroidManifest & Network Security](#9-rancangan-konfigurasi-androidmanifest--network-security)
-10. [Tahapan Implementasi Final Berdasarkan Prioritas & Ketergantungan](#10-tahapan-implementasi-final-berdasarkan-prioritas--ketergantungan)
+5. [Manual Dependency Injection (`AppContainer` & `AppViewModelProvider`)](#5-manual-dependency-injection-appcontainer--appviewmodelprovider)
+6. [SessionManager, DataStore, & AuthInterceptor](#6-sessionmanager-datastore--authinterceptor)
+7. [Retrofit, DTO, Mapper, & Repository Pattern](#7-retrofit-dto-mapper--repository-pattern)
+8. [ViewModel, Immutable StateFlow UI State, & Concurrency](#8-viewmodel-immutable-stateflow-ui-state--concurrency)
+9. [Navigation Compose, Session Gate, & Back Stack](#9-navigation-compose-session-gate--back-stack)
+10. [Validasi Input, Tanggal Lahir, & Protokol DELETE](#10-validasi-input-tanggal-lahir--protokol-delete)
+11. [Dependency Final (`gradle/libs.versions.toml`)](#11-dependency-final-gradlelibsversionstoml)
+12. [Ringkasan Hasil Pengujian Terakhir](#12-ringkasan-hasil-pengujian-terakhir)
 
 ---
 
-## 1. Evaluasi Kesesuaian Pendekatan terhadap Project Aktual
+## 1. Ringkasan Arsitektur & Pola Desain
 
-Berdasarkan inspeksi terhadap file konfigurasi aktual project (`Gradle 9.6.0`, `AGP 9.4.1`, `Kotlin 2.2.10`, `compileSdk = release(37)`, `targetSdk = 37`, `minSdk = 24`, `JavaVersion.VERSION_11`, `Compose BOM 2026.02.01`), pendekatan teknologi yang ditetapkan **selaras dengan struktur project aktual**:
+Aplikasi Android TernakKU dibangun sebagai modul tunggal (`:app`) dengan:
+- **UI**: Jetpack Compose + Material 3 dengan tema *Modern Agricultural SaaS* (Forest Green primary, Sage Green secondary/tersedia, Warm Cream background, Warm Brown accent/terjual, Semantic Red destructive), *skeleton loading* berbasis `drawBehind`, dan latar foto full-bleed pada Login/Register.
+- **Presentation**: **MVVM** dengan 4 `ViewModel` berbasis single immutable `data class` `StateFlow` (`collectAsStateWithLifecycle()`).
+- **Domain**: Model murni bebas dependensi Retrofit/Compose (`Account`, `Hewan`, `StatusHewan`), `ApiResult<T>`, interface repository (`AuthRepository`, `HewanRepository`), `DateUtils`, serta validator sisi klien (`AuthValidator`, `HewanValidator`).
+- **Data**: Implementasi repository (`AuthRepositoryImpl`, `HewanRepositoryImpl`), mapper eksplisit (`DataMappers`), Retrofit + OkHttp + Kotlinx Serialization, `ApiErrorParser`, `AuthInterceptor`, dan `SessionManager` (DataStore Preferences).
+- **Dependency Injection**: Manual DI melalui `TernakKUApplication` → `AppContainer` (`DefaultAppContainer`) → `AppViewModelProvider`.
 
-| Komponen Pendekatan | Evaluasi terhadap Konfigurasi Project Aktual & Kontrak API | Kesimpulan |
-| :--- | :--- | :---: |
-| **Kotlin (`2.2.10`)** | Dikompilasi melalui *Built-in Kotlin* pada **AGP `9.4.1`** tanpa plugin `org.jetbrains.kotlin.android` terpisah. | Sesuai |
-| **Jetpack Compose** | Sudah aktif (`buildFeatures { compose = true }`) dengan `composeBom = "2026.02.01"`, Material 3, dan `activity-compose = "1.13.0"`. | Sesuai |
-| **Single-module (`:app`)** | Tepat untuk skala 2 domain utama (`Auth` dan `Hewan`). Dipadukan dengan **Manual Dependency Injection (`AppContainer`)** sehingga tidak membebani build AGP 9 dengan anotasi KSP/Hilt. | Sesuai |
-| **MVVM + Repository Pattern** | Mengisolasi UI Compose dari perbedaan struktur envelope JSON backend (`/api/v1/auth/*` tanpa field `success` vs `/api/v1/hewan/*` dengan field `success`). | Sesuai |
-| **Retrofit + OkHttp** | Mendukung `Response<T>` untuk inspeksi eksplisit kode HTTP (`200`, `201`, `400`, `401`, `403`, `404`, `500`, `503`) dan injeksi JWT melalui `AuthInterceptor`. | Sesuai |
-| **Kotlinx Serialization** | Mendukung deserialisasi JSON ketat maupun aman (`ignoreUnknownKeys = true` untuk mengabaikan field sensitif `errors[].value`) serta *Type-Safe Routes* pada Navigation Compose. | Sesuai |
-| **Coroutines + StateFlow** | Menjadi tulang punggung *Unidirectional Data Flow* (UDF) serta fitur **Search & Filter** di sisi client karena `GET /api/v1/hewan` tidak menyediakan query pencarian di server. | Sesuai |
-| **DataStore Preferences** | Penyimpanan asinkron berbasis `Flow` untuk sesi JWT (`token`, `userId`, `username`) yang mendukung observasi status autentikasi secara reaktif. | Sesuai |
-| **Navigation Compose** | Mengelola perpindahan layar dalam arsitektur *Single-Activity* (`MainActivity`) dengan proteksi rute berbasis status sesi. | Sesuai |
-
----
-
-## 2. Konfigurasi Lingkungan Jaringan & Keamanan (Emulator-Only)
-
-Seluruh pengembangan dan pengujian aplikasi Android dilakukan **hanya menggunakan Android Studio Emulator** (tanpa perangkat HP fisik).
-
-### 2.1 Ketentuan `BASE_URL` & Pemisahan `BuildConfig`
-- **Lingkungan Development (`debug`)**:
-  - Backend Express berjalan di komputer host pada port `3000`.
-  - `BASE_URL` ditetapkan secara eksklusif ke:
-    ```text
-    http://10.0.2.2:3000/api/v1/
-    ```
-  - **Larangan**:
-    - **Jangan** menggunakan `localhost` atau `127.0.0.1` pada kode Android karena di dalam Android Emulator alamat tersebut mengarah ke loopback internal emulator sendiri, bukan ke komputer host.
-    - **Tidak perlu** menyiapkan konfigurasi IP LAN maupun `adb reverse`.
-  - Untuk endpoint `/health` yang berada di root server (`http://10.0.2.2:3000/health`), Retrofit menggunakan leading slash `@GET("/health")` agar otomatis me-*resolve* terhadap host & port dari `BuildConfig.BASE_URL`.
-- **Lingkungan Produksi (`release`)**:
-  - Wajib menggunakan protokol **HTTPS** (contoh placeholder konfigurasi: `https://api.ternakku.example.com/api/v1/`).
-  - Tidak pernah menggunakan HTTP cleartext maupun alamat khusus emulator `10.0.2.2`.
-- **Implementasi melalui `BuildConfig`**:
-  - Mengingat pada AGP `9.4.1` pembuatan `BuildConfig` nonaktif secara default, `app/build.gradle.kts` nantinya perlu mengaktifkan `buildFeatures { buildConfig = true }` serta mendeklarasikan `buildConfigField("String", "BASE_URL", ...)` secara terpisah pada blok `buildTypes.debug` dan `buildTypes.release`.
-  - `NetworkClientFactory` hanya membaca `BuildConfig.BASE_URL` dan `BuildConfig.DEBUG` tanpa menyimpan konstanta URL hardcoded di layer jaringan.
-
-### 2.2 Kebijakan Network Security (Cleartext Khusus Development vs HTTPS Produksi)
-- **Larangan Global Cleartext**: Atribut `android:usesCleartextTraffic="true"` **tidak digunakan** pada `AndroidManifest.xml` utama agar konfigurasi HTTP tidak terbawa ke build produksi (`release`).
-- **Pemisahan Berbasis Build Variant (`src/main` vs `src/debug`)**:
-  1. **Konfigurasi Produksi (`app/src/main/res/xml/network_security_config.xml`)**:
-     Menolak seluruh koneksi HTTP cleartext (`cleartextTrafficPermitted="false"`), sehingga aplikasi produksi hanya mengizinkan koneksi **HTTPS**.
-  2. **Konfigurasi Development (`app/src/debug/res/xml/network_security_config.xml`)**:
-     Meng-override konfigurasi hanya pada build `debug`. Secara default tetap menolak cleartext untuk semua domain (`base-config cleartextTrafficPermitted="false"`), dan **hanya mengizinkan HTTP cleartext secara spesifik untuk alamat host emulator `10.0.2.2`**.
+```text
+Compose UI (Screens & Components)
+   │  collectAsStateWithLifecycle() & UI callbacks
+   ▼
+ViewModel (AuthViewModel, HewanListViewModel, HewanDetailViewModel, HewanFormViewModel)
+   │  validasi domain & pemanggilan kontrak repository
+   ▼
+Domain Repository Interfaces (AuthRepository, HewanRepository)
+   │  diimplementasikan oleh
+   ▼
+Data Repository Implementations (AuthRepositoryImpl, HewanRepositoryImpl)
+   │  DataMappers, ApiErrorParser, SessionManager
+   ▼
+Remote API (Retrofit + OkHttp + AuthInterceptor) & Local Storage (DataStore Preferences)
+```
 
 ---
 
-## 3. Struktur Package dan Folder Final
+## 2. Konfigurasi Jaringan, Build Variants, & Keamanan
 
-Struktur final modul tunggal `:app` di bawah package `com.example.ternakku`:
+### 2.1 `BuildConfig.BASE_URL` (`app/build.gradle.kts`)
+
+| Build Type | `BuildConfig.BASE_URL` | Keterangan |
+|---|---|---|
+| `debug` | `http://127.0.0.1:3000/api/v1/` | Digunakan bersama `adb reverse tcp:3000 tcp:3000` agar emulator atau perangkat USB mengakses backend lokal di host. Alternatif emulator standar tanpa `adb reverse`: ubah sementara ke `http://10.0.2.2:3000/api/v1/`. |
+| `release` | `https://UNCONFIGURED_PRODUCTION_BASE_URL/api/v1/` | *Placeholder* HTTPS yang wajib diganti domain produksi HTTPS sebelum rilis. |
+
+### 2.2 Kebijakan Cleartext HTTP & AndroidManifest
+
+- **Main / Release (`app/src/main/AndroidManifest.xml`)**:
+  - Mendaftarkan `android:name=".TernakKUApplication"`, `android.permission.INTERNET`, `android:windowSoftInputMode="adjustResize"`, dan **`android:usesCleartextTraffic="false"`**.
+  - **Tidak** menyertakan `android:networkSecurityConfig` dan tidak memiliki `src/main/res/xml/network_security_config.xml`, sehingga build `release` menolak lalu lintas HTTP cleartext secara ketat pada seluruh API (`minSdk 24`–`37`).
+- **Debug (`app/src/debug/AndroidManifest.xml` & `app/src/debug/res/xml/network_security_config.xml`)**:
+  - Menambahkan `android:networkSecurityConfig="@xml/network_security_config"` pada `<application>` khusus build `debug`.
+  - `src/debug/res/xml/network_security_config.xml` menetapkan `<base-config cleartextTrafficPermitted="true" />` sehingga HTTP cleartext hanya diizinkan pada build `debug`.
+- **Logging**: `NetworkClientFactory` hanya mengaktifkan `HttpLoggingInterceptor` pada `BuildConfig.DEBUG` dengan level `Level.HEADERS` dan `redactHeader("Authorization")`. Token JWT maupun password tidak pernah dicetak ke log.
+
+---
+
+## 3. Struktur Package dan File Aktual
 
 ```text
 app/src/
+├── debug/
+│   ├── AndroidManifest.xml
+│   └── res/xml/network_security_config.xml
 ├── main/
-│   ├── AndroidManifest.xml                         # Permission INTERNET, TernakKUApplication, @xml/network_security_config
+│   ├── AndroidManifest.xml
 │   ├── java/com/example/ternakku/
-│   │   ├── TernakKUApplication.kt                  # Custom Application pemegang instance AppContainer
-│   │   ├── MainActivity.kt                         # Single-Activity host untuk TernakKUNavHost
-│   │   │
+│   │   ├── TernakKUApplication.kt
+│   │   ├── MainActivity.kt
 │   │   ├── di/
-│   │   │   ├── AppContainer.kt                     # Manual DI container (DataStore, Network, Repositories)
-│   │   │   └── AppViewModelProvider.kt             # Factory terpusat pembuatan seluruh ViewModel
-│   │   │
+│   │   │   ├── AppContainer.kt
+│   │   │   └── AppViewModelProvider.kt
 │   │   ├── data/
 │   │   │   ├── local/
-│   │   │   │   └── SessionManager.kt               # DataStore Preferences + AtomicReference token + init barrier
+│   │   │   │   └── SessionManager.kt
+│   │   │   ├── mapper/
+│   │   │   │   └── DataMappers.kt
 │   │   │   ├── remote/
-│   │   │   │   ├── AuthInterceptor.kt              # OkHttp Interceptor bebas runBlocking (baca token in-memory)
-│   │   │   │   ├── ApiErrorParser.kt               # Unified parser untuk 3 format error JSON backend
-│   │   │   │   ├── NetworkClientFactory.kt         # Builder Json, OkHttpClient, & Retrofit berbasis BuildConfig
+│   │   │   │   ├── ApiErrorParser.kt
+│   │   │   │   ├── AuthInterceptor.kt
+│   │   │   │   ├── NetworkClientFactory.kt
 │   │   │   │   ├── api/
-│   │   │   │   │   ├── AuthApiService.kt           # POST auth/register, POST auth/login, GET /health
-│   │   │   │   │   └── HewanApiService.kt          # GET, GET/{id}, POST, PUT/{id}, DELETE/{id} hewan
+│   │   │   │   │   ├── AuthApiService.kt
+│   │   │   │   │   └── HewanApiService.kt
 │   │   │   │   └── dto/
 │   │   │   │       ├── request/
-│   │   │   │       │   ├── RegisterRequestDto.kt
+│   │   │   │       │   ├── HewanRequestDto.kt
 │   │   │   │       │   ├── LoginRequestDto.kt
-│   │   │   │       │   └── HewanRequestDto.kt
+│   │   │   │       │   └── RegisterRequestDto.kt
 │   │   │   │       └── response/
-│   │   │   │           ├── AuthResponseDtos.kt     # RegisterResponseDto, RegisterUserDto, LoginResponseDto, LoginUserDto
-│   │   │   │           ├── HewanResponseDtos.kt    # HewanBaseResponseDto<T>, HewanDto
-│   │   │   │           ├── HealthResponseDto.kt    # HealthResponseDto
-│   │   │   │           └── ApiErrorResponseDto.kt  # ApiErrorResponseDto, ValidationFieldErrorDto (tanpa 'value')
+│   │   │   │           ├── AccountDto.kt
+│   │   │   │           ├── ApiErrorResponseDto.kt
+│   │   │   │           ├── ApiResponseDto.kt
+│   │   │   │           ├── AuthResponseDto.kt
+│   │   │   │           └── HewanDto.kt
 │   │   │   └── repository/
-│   │   │       ├── AuthRepository.kt               # Operasi register, login, logout, checkHealth
-│   │   │       └── HewanRepository.kt              # Operasi CRUD hewan + await session init + auto-clear 401/403
-│   │   │
+│   │   │       ├── AuthRepositoryImpl.kt
+│   │   │       └── HewanRepositoryImpl.kt
 │   │   ├── domain/
 │   │   │   ├── common/
-│   │   │   │   ├── ApiResult.kt                    # Sealed interface Success<T> & Error
-│   │   │   │   └── DateUtils.kt                    # Konversi & validasi tanggal YYYY-MM-DD kompatibel minSdk 24
+│   │   │   │   └── ApiResult.kt
 │   │   │   ├── model/
-│   │   │   │   ├── UserSession.kt                  # id: String (UUID), username: String, token: String
-│   │   │   │   ├── Hewan.kt                        # Domain model Hewan + ekstensi mapper DTO <-> Domain
-│   │   │   │   └── StatusHewan.kt                  # Enum TERSEDIA("tersedia"), TERJUAL("terjual")
+│   │   │   │   ├── Account.kt
+│   │   │   │   ├── Hewan.kt
+│   │   │   │   └── StatusHewan.kt
+│   │   │   ├── repository/
+│   │   │   │   ├── AuthRepository.kt
+│   │   │   │   └── HewanRepository.kt
+│   │   │   ├── util/
+│   │   │   │   └── DateUtils.kt
 │   │   │   └── validation/
-│   │   │       ├── AuthValidator.kt                # Validasi input Register & Login
-│   │   │       └── HewanValidator.kt               # Validasi input Hewan (nama, jenis, harga > 0, tanggal YYYY-MM-DD)
-│   │   │
+│   │   │       ├── AuthValidator.kt
+│   │   │       └── HewanValidator.kt
 │   │   └── ui/
-│   │       ├── navigation/
-│   │       │   ├── TernakKURoutes.kt               # @Serializable route definitions
-│   │       │   ├── SessionViewModel.kt             # Ekspos StateFlow<SessionUiState> untuk gerbang navigasi root
-│   │       │   └── TernakKUNavHost.kt              # NavHost utama + Session Gate (Checking / Auth / Unauth)
 │   │       ├── components/
-│   │       │   ├── LoadingStateView.kt
-│   │       │   ├── ErrorStateView.kt
-│   │       │   ├── EmptyStateView.kt
-│   │       │   ├── StatusBadge.kt
-│   │       │   └── ConfirmDeleteDialog.kt
+│   │       │   └── SkeletonComponents.kt
+│   │       ├── navigation/
+│   │       │   ├── TernakKURoutes.kt
+│   │       │   └── TernakKUNavHost.kt
 │   │       ├── screen/
 │   │       │   ├── auth/
-│   │       │   │   ├── LoginViewModel.kt
+│   │       │   │   ├── AuthViewModel.kt
 │   │       │   │   ├── LoginScreen.kt
-│   │       │   │   ├── RegisterViewModel.kt
-│   │       │   │   └── RegisterScreen.kt
+│   │       │   │   ├── RegisterScreen.kt
+│   │       │   │   └── components/AuthComponents.kt
 │   │       │   └── hewan/
-│   │       │       ├── list/
-│   │       │       │   ├── HewanListViewModel.kt
-│   │       │       │   └── HewanListScreen.kt
+│   │       │       ├── components/
+│   │       │       │   ├── HewanComponents.kt
+│   │       │       │   └── HewanFormatters.kt
 │   │       │       ├── detail/
-│   │       │       │   ├── HewanDetailViewModel.kt
-│   │       │       │   └── HewanDetailScreen.kt
-│   │       │       └── form/
-│   │       │           ├── HewanFormViewModel.kt
-│   │       │           └── HewanFormScreen.kt
+│   │       │       │   ├── HewanDetailScreen.kt
+│   │       │       │   └── HewanDetailViewModel.kt
+│   │       │       ├── form/
+│   │       │       │   ├── CreateHewanScreen.kt
+│   │       │       │   ├── EditHewanScreen.kt
+│   │       │       │   ├── HewanFormContent.kt
+│   │       │       │   └── HewanFormViewModel.kt
+│   │       │       └── list/
+│   │       │           ├── HewanListScreen.kt
+│   │       │           └── HewanListViewModel.kt
 │   │       └── theme/
 │   │           ├── Color.kt
 │   │           ├── Theme.kt
 │   │           └── Type.kt
 │   └── res/
-│       └── xml/
-│           └── network_security_config.xml         # PRODUKSI: cleartextTrafficPermitted="false" (HTTPS Only)
-│
-└── debug/
-    └── res/
-        └── xml/
-            └── network_security_config.xml         # DEVELOPMENT: cleartext diizinkan HANYA ke domain 10.0.2.2
+│       ├── drawable/                        # Vector drawables (logo & ikon UI)
+│       └── drawable-nodpi/
+│           ├── ternakku_login_background.jpg
+│           └── ternakku_register_background.jpg
+├── test/java/com/example/ternakku/          # 115 local JVM unit tests
+└── androidTest/java/com/example/ternakku/   # 28 instrumented UI & navigation tests
 ```
 
 ---
 
 ## 4. Tanggung Jawab Setiap Layer dan Class
 
-| Layer | Class / Komponen | Tanggung Jawab Utama & Batasan |
-| :--- | :--- | :--- |
-| **DI (`di/`)** | `TernakKUApplication`, `AppContainer`, `AppViewModelProvider` | Membuat dan memegang referensi *singleton* untuk `CoroutineScope` aplikasi, `DataStore`, `SessionManager`, `Retrofit`, `AuthRepository`, dan `HewanRepository`, serta menyuntikkannya ke `ViewModel`. |
-| **Data - Local (`data/local/`)** | `SessionManager` | Mengelola baca/tulis sesi JWT di DataStore Preferences, menyinkronkan token ke `AtomicReference<String?>` secara deterministik sebelum mempublikasikan state sesi, serta menyediakan `suspend fun awaitInitialization()` agar tidak ada request terproteksi berjalan sebelum pembacaan awal DataStore tuntas. |
-| **Data - Remote (`data/remote/`)** | `AuthInterceptor` | Membaca token dari `AtomicReference` di memori (tanpa `runBlocking`) dan menyisipkan header `Authorization: Bearer <token>` pada endpoint terproteksi (`/api/v1/hewan*`). Melewati `/api/v1/auth/*` dan `/health`. |
-| **Data - Remote (`data/remote/`)** | `NetworkClientFactory`, `AuthApiService`, `HewanApiService`, `DTOs`, `ApiErrorParser` | Mengonfigurasi `Json` (`ignoreUnknownKeys = true`), `OkHttpClient` (`redactHeader("Authorization")`), dan `Retrofit` (`BuildConfig.BASE_URL`); memetakan kontrak JSON aktual backend; dan menerjemahkan error HTTP/jaringan menjadi pesan bersih tanpa membocorkan `errors[].value`. |
-| **Data - Repository (`data/repository/`)** | `AuthRepository`, `HewanRepository` | Menjembatani sumber data ke `ViewModel` dalam `ApiResult<T>`. `HewanRepository` wajib menunggu inisialisasi `SessionManager` selesai sebelum memanggil API, memetakan `HewanDto` ke domain `Hewan`, dan otomatis memanggil `clearSession()` saat menerima HTTP `401`/`403`. |
-| **Domain (`domain/`)** | `Hewan`, `StatusHewan`, `UserSession`, `ApiResult`, `DateUtils`, `AuthValidator`, `HewanValidator` | Menyimpan model bisnis murni bebas dependensi Retrofit/Compose, utilitas tanggal ISO `YYYY-MM-DD`, serta aturan validasi form di sisi client. |
-| **UI (`ui/`)** | `SessionViewModel`, `TernakKUNavHost`, `*ViewModel`, `*Screen` | Merender tampilan Compose berbasis `StateFlow` (`collectAsStateWithLifecycle()`), menahan render rute terproteksi selama `SessionUiState.Checking`, dan meneruskan interaksi pengguna sebagai event ke `ViewModel`. |
+| Layer | Komponen Aktual | Tanggung Jawab |
+|---|---|---|
+| **App & DI** | `TernakKUApplication`, `MainActivity`, `AppContainer`, `DefaultAppContainer`, `AppViewModelProvider` | Memegang singleton `AppContainer` di level proses aplikasi, menyuntikkan repository ke seluruh `ViewModel`, dan menghosting `TernakKUNavHost`. |
+| **Data — Local** | `SessionManager` | Persistensi JWT & profil `Account` di DataStore Preferences dengan cache in-memory `AtomicReference`, `Mutex`, dan `CompletableDeferred` barrier tanpa `runBlocking`. |
+| **Data — Remote** | `NetworkClientFactory`, `AuthInterceptor`, `ApiErrorParser`, `AuthApiService`, `HewanApiService`, `dto/*` | Konfigurasi `Json`/`OkHttpClient`/`Retrofit`, penyisipan JWT berbasis origin & allowlist, pemetaan kontrak JSON backend, dan sanitasi pesan error tanpa mengekspos `errors[].value`. |
+| **Data — Mapper & Repo** | `DataMappers`, `AuthRepositoryImpl`, `HewanRepositoryImpl` | Konversi eksplisit DTO ↔ Domain, eksekusi network di `Dispatchers.IO`, menunggu inisialisasi sesi sebelum protected call, dan pembersihan sesi saat `isSessionExpired`. |
+| **Domain** | `Account`, `Hewan`, `StatusHewan`, `ApiResult`, `AuthRepository`, `HewanRepository`, `DateUtils`, `AuthValidator`, `HewanValidator` | Model domain murni, abstraksi kontrak repository, utilitas tanggal ISO `yyyy-MM-dd`, dan aturan validasi sisi klien. |
+| **UI — Navigation** | `TernakKURoutes`, `TernakKUNavHost` | Definisi route string + builder ID tervalidasi, session gate (`SessionCheckingScreen`), shared `AuthViewModel`, `SavedStateHandle` sync, dan proteksi back stack. |
+| **UI — Screens & Components** | `AuthViewModel`, `LoginScreen`, `RegisterScreen`, `AuthComponents`, `Hewan*ViewModel`, `Hewan*Screen`, `HewanComponents`, `HewanFormatters`, `SkeletonComponents`, `ui/theme/*` | Render Compose berbasis `StateFlow`, state loading/skeleton/error/empty/refresh, dialog konfirmasi hapus destruktif, dan tema Material 3. |
 
 ---
 
-## 5. Rancangan SessionManager & Alur Authentication JWT (Bebas Race Condition)
+## 5. Manual Dependency Injection (`AppContainer` & `AppViewModelProvider`)
 
-### 5.1 Arsitektur `SessionManager` untuk Mencegah Race Condition & Tanpa `runBlocking`
-
-Masalah klasik integrasi DataStore + OkHttp Interceptor adalah:
-1. Penggunaan `runBlocking { dataStore.data.first() }` di dalam `Interceptor` berpotensi memblokir thread pool OkHttp atau memicu deadlock.
-2. Penggunaan variabel `@Volatile var cachedToken: String?` biasa yang diisi secara paralel oleh kolektor terpisah berisiko menimbulkan *race condition*: UI sudah bernavigasi ke `HewanListScreen` dan menembak `GET /api/v1/hewan` ketika `cachedToken` masih `null`, sehingga request terkirim tanpa header `Authorization` dan ditolak `401` oleh server.
-
-Untuk menghilangkan kedua risiko tersebut sepenuhnya, dirancang **mekanisme sinkronisasi 3 lapis**:
-
-```kotlin
-// Gambaran rancangan kontrak SessionManager (belum diimplementasikan ke source code)
-class SessionManager(
-    private val dataStore: DataStore<Preferences>,
-    appScope: CoroutineScope // SupervisorJob() + Dispatchers.IO
-) {
-    private val cachedTokenRef = AtomicReference<String?>(null)
-    private val initialLoadBarrier = CompletableDeferred<Unit>()
-    private val writeMutex = Mutex()
-
-    val sessionState: StateFlow<SessionUiState> = dataStore.data
-        .catch { e ->
-            if (e is IOException) emit(emptyPreferences()) else throw e
-        }
-        .map { prefs ->
-            val token = prefs[KEY_TOKEN]?.takeIf { it.isNotBlank() }
-            val userId = prefs[KEY_USER_ID]?.takeIf { it.isNotBlank() }
-            val username = prefs[KEY_USERNAME]?.takeIf { it.isNotBlank() }
-
-            // URUTAN KRITIS:
-            // 1. Perbarui cachedTokenRef di memori TERLEBIH DAHULU
-            // 2. Lepaskan barrier inisialisasi awal
-            // 3. Baru kembalikan SessionUiState ke hilir (UI / NavHost)
-            if (token != null && userId != null && username != null) {
-                cachedTokenRef.set(token)
-                initialLoadBarrier.complete(Unit)
-                SessionUiState.Authenticated(UserSession(userId, username, token))
-            } else {
-                cachedTokenRef.set(null)
-                initialLoadBarrier.complete(Unit)
-                SessionUiState.Unauthenticated
-            }
-        }
-        .stateIn(
-            scope = appScope,
-            started = SharingStarted.Eagerly, // Langsung mulai baca DataStore begitu Application hidup
-            initialValue = SessionUiState.Checking
-        )
-
-    // Dipanggil oleh AuthInterceptor di thread OkHttp: O(1), thread-safe, TANPA runBlocking
-    fun getCachedToken(): String? = cachedTokenRef.get()
-
-    // Dipanggil oleh HewanRepository (suspend) sebelum request terproteksi dieksekusi
-    suspend fun awaitInitialization(): String? {
-        initialLoadBarrier.await()
-        return cachedTokenRef.get()
-    }
-
-    suspend fun saveSession(session: UserSession) = writeMutex.withLock {
-        require(session.token.isNotBlank()) { "Token tidak boleh kosong" }
-        dataStore.edit { prefs ->
-            prefs[KEY_TOKEN] = session.token
-            prefs[KEY_USER_ID] = session.id
-            prefs[KEY_USERNAME] = session.username
-        }
-        // Pastikan cachedTokenRef sudah terisi SEBELUM saveSession() kembali ke pemanggil (AuthRepository.login)
-        cachedTokenRef.set(session.token)
-        initialLoadBarrier.complete(Unit)
-    }
-
-    suspend fun clearSession() = writeMutex.withLock {
-        // Kosongkan memori seketika agar request berikutnya tidak memakai token lama
-        cachedTokenRef.set(null)
-        dataStore.edit { it.clear() }
-        initialLoadBarrier.complete(Unit)
-    }
-}
-```
-
-#### Jaminan Keamanan Konkurensi dari Rancangan di Atas:
-1. **Gerbang 1 — Startup Gate di `TernakKUNavHost`**:
-   Selama `sessionState` bernilai `SessionUiState.Checking`, `NavHost` hanya menampilkan layar pemuatan awal (*splash/loading indicator*) dan **belum menyusun (`compose`) `HewanListScreen`**. `HewanListScreen` baru di-compose setelah `sessionState` berubah menjadi `Authenticated`, yang secara matematis terjadi **setelah** `cachedTokenRef.set(token)` dan `initialLoadBarrier.complete(Unit)` selesai dijalankan.
-2. **Gerbang 2 — Suspend Barrier & Pre-Flight Token Check di `HewanRepository`**:
-   Di dalam `HewanRepository.executeProtected(...)` (konteks `suspend`), fungsi memanggil `val token = sessionManager.awaitInitialization()` terlebih dahulu:
-   - Menjamin pembacaan awal DataStore 100% telah selesai tanpa `runBlocking`.
-   - Jika `token.isNullOrBlank()`, `HewanRepository` langsung membatalkan pengiriman HTTP secara lokal (`ApiResult.Error(..., isUnauthorized = true)`) sehingga **tidak pernah ada request terproteksi yang terkirim ke server tanpa token**.
-3. **Gerbang 3 — Atomic Write di `saveSession()` & `clearSession()`**:
-   Dilindungi oleh `Mutex` (`writeMutex`). Saat login berhasil, `saveSession()` memperbarui DataStore sekaligus menetapkan `cachedTokenRef.set(session.token)` *sebelum* fungsi `login()` mengembalikan `ApiResult.Success` ke `LoginViewModel`. Begitu navigasi berpindah ke `HewanListScreen`, token di memori sudah pasti tersedia bagi `AuthInterceptor`.
-
-### 5.2 Alur Lengkap Authentication & Penanganan Siklus Hidup JWT
-
-```mermaid
-sequenceDiagram
-    participant App as Application / NavHost
-    participant SM as SessionManager
-    participant Repo as Auth / Hewan Repository
-    participant Int as AuthInterceptor
-    participant BE as Backend (10.0.2.2:3000)
-
-    Note over App,SM: Startup Inisialisasi Sesi
-    App->>SM: Observasi sessionState (initial = Checking)
-    SM->>SM: Baca DataStore -> set cachedTokenRef -> complete initialLoadBarrier
-    alt Token Tersimpan
-        SM-->>App: Emit Authenticated -> Tampilkan HewanListScreen
-    else Belum Ada Sesi
-        SM-->>App: Emit Unauthenticated -> Tampilkan LoginScreen
-    end
-
-    Note over App,BE: Login & Simpan Sesi
-    App->>Repo: AuthRepository.login(email, password)
-    Repo->>BE: POST /api/v1/auth/login
-    BE-->>Repo: 200 {"message":"Login Berhasil","token":"<JWT>","user":{"id":"...","username":"..."}}
-    Repo->>SM: saveSession() [Mutex: tulis DataStore + cachedTokenRef.set(token)]
-    SM-->>App: Emit Authenticated -> Navigasi ke HewanListScreen (popUpTo Login inclusive)
-
-    Note over App,BE: Request Terproteksi (/api/v1/hewan*)
-    App->>Repo: HewanRepository.getAllHewan()
-    Repo->>SM: awaitInitialization() -> pastikan token != null
-    Repo->>Int: Eksekusi Retrofit call
-    Int->>SM: getCachedToken() [O(1) AtomicReference, tanpa runBlocking]
-    Int->>BE: GET /api/v1/hewan + Header "Authorization: Bearer <token>"
-    alt HTTP 200 / 201
-        BE-->>Repo: Payload sukses -> Map ke Domain Model
-    else HTTP 401 atau 403 (Token Tidak Valid / Expired > 24 Jam)
-        BE-->>Repo: {"message":"Token tidak valid atau kadaluarsa"}
-        Repo->>SM: clearSession() [cachedTokenRef.set(null) + clear DataStore]
-        SM-->>App: Emit Unauthenticated -> Redirect otomatis ke LoginScreen
-    end
-```
-
-**Catatan Penting Kontrak Auth Backend:**
-- **Register (`POST /api/v1/auth/register`)**: Mengembalikan `201 Created` tanpa token JWT. Setelah sukses, pengguna diarahkan ke `LoginScreen` dengan `email` terisi otomatis. Tampilkan petunjuk kecil di UI Register mengenai normalisasi titik pada alamat `@gmail.com` oleh backend.
-- **Login (`POST /api/v1/auth/login`)**: Hanya menerima `email` dan `password` (bukan `username`). Kegagalan kredensial mengembalikan HTTP `401` (`"User tidak ditemukan"` atau `"Password salah"`) yang **tidak** boleh memicu mekanisme *session expired*, melainkan ditampilkan langsung pada `LoginScreen`.
-- **Header JWT**: `AuthInterceptor` wajib menulis `"Authorization"` dengan nilai `"Bearer $token"` (huruf `B` kapital diikuti satu spasi sesuai `auth.middleware.js`).
-- **Logout**: Tidak ada endpoint logout di server; `AuthRepository.logout()` memanggil `sessionManager.clearSession()`.
+- **`TernakKUApplication`**: Subclass `Application` yang menginisialisasi `lateinit var container: AppContainer` (`private set`) satu kali pada `onCreate()` menggunakan `DefaultAppContainer(context = this)`. Tidak dibuat ulang saat rotasi layar atau recreation `MainActivity`.
+- **`DefaultAppContainer`**: Mengekspos seluruh dependensi singleton melalui `by lazy` (`json`, `sessionManager`, `authInterceptor`, `apiErrorParser`, `okHttpClient`, `retrofit`, `authApiService`, `hewanApiService`, `authRepository`, `hewanRepository`), sehingga `Application.onCreate()` ringan dan bebas operasi blocking.
+- **`AppViewModelProvider.createFactory(container)`**: Factory terpusat `viewModelFactory` yang membuat `AuthViewModel`, `HewanListViewModel`, `HewanDetailViewModel`, dan `HewanFormViewModel` dari interface repository pada `AppContainer`.
 
 ---
 
-## 6. Rancangan Alur CRUD (+ Search) Hewan, Date Handling, & Protokol DELETE
+## 6. SessionManager, DataStore, & AuthInterceptor
 
-### 6.1 Ringkasan Operasi Katalog Hewan (`/api/v1/hewan`)
+### 6.1 `SessionManager`
+- Menggunakan Preferences DataStore (`ternakku_session_preferences`) untuk menyimpan `auth_jwt_token`, `auth_user_id`, `auth_username`, dan `auth_user_email` (tidak pernah menyimpan password).
+- **`initialLoadBarrier` (`CompletableDeferred<Unit>`)**: Pembacaan awal DataStore dijalankan di `appScope.launch` dalam blok `try/finally` (`withContext(NonCancellable)` + `writeMutex.withLock`) dan jaring pengaman `initJob.invokeOnCompletion`, menjamin barrier selalu selesai meski terjadi exception atau cancellation (`CancellationException` selalu dipropagasikan).
+- **Konsistensi cache (`AtomicReference` + `Mutex` + `mutationVersion`)**: `saveToken()`, `saveSession()`, dan `clearToken()` memperbarui `cachedTokenRef` dan `mutationVersion` **hanya setelah** `dataStore.edit` berhasil.
+- **Non-blocking**: `getCachedToken()` dibaca O(1) oleh `AuthInterceptor` tanpa `runBlocking`; `awaitInitialization()` / `getToken()` dipanggil dalam konteks `suspend` oleh repository.
 
-| Operasi | Endpoint Backend | Method Retrofit | Request Body | HTTP Sukses | Perilaku Khusus & Sinkronisasi UI |
-| :--- | :--- | :--- | :--- | :---: | :--- |
-| **Read List & Search** | `GET /api/v1/hewan` | `@GET("hewan")` | Tidak ada | `200` | Mengambil seluruh daftar (`ORDER BY createdAt DESC`). Pencarian `nama`/`jenis` & filter `StatusHewan` diproses secara reaktif di `HewanListViewModel` via `StateFlow` `combine(...)`. |
-| **Read Detail** | `GET /api/v1/hewan/:id` | `@GET("hewan/{id}")` | Tidak ada | `200` | Mengambil data terbaru berdasarkan `id: Int`. Jika `id` tidak ada, backend mengembalikan **HTTP `404`**. |
-| **Create Hewan** | `POST /api/v1/hewan` | `@POST("hewan")` | `HewanRequestDto` | `201` | Wajib divalidasi penuh oleh `HewanValidator` sebelum dikirim (karena validator server `hewan.validation.js` belum terpasang di route). Sukses → set flag refresh list & `popBackStack()`. |
-| **Update Hewan** | `PUT /api/v1/hewan/:id` | `@PUT("hewan/{id}")` | `HewanRequestDto` | `200` | Pre-load data via `GET /hewan/{id}`, validasi penuh, lalu kirim 5 field utuh. Jika `id` tidak ditemukan, backend mengembalikan **HTTP `400`** (bukan `404`) dengan pesan `"Hewan tidak ditemukan"`. |
-| **Delete Hewan** | `DELETE /api/v1/hewan/:id` | `@DELETE("hewan/{id}")` | Tidak ada | `200` | Wajib didahului `ConfirmDeleteDialog`. Response sukses `{"success":true,"message":"Data hewan berhasil dihapus"}` **tidak memiliki field `data`** (`data: T? = null`). |
-
-### 6.2 Rancangan Date Handling (`minSdk 24` & Format `YYYY-MM-DD`)
-
-Kolom `tanggal_lahir` pada backend bertipe `DATEONLY` (`allowNull: true`) yang mengharapkan string ISO **`YYYY-MM-DD`** (contoh: `"2024-01-15"`) atau `null` (dilarang mengirim string kosong `""`).
-
-#### Evaluasi Kompatibilitas `minSdk 24` & Core Library Desugaring:
-- Project aktual memiliki **`minSdk = 24`** (Android 7.0), sedangkan class `java.time.LocalDate`, `Instant`, `ZoneOffset`, dan `DateTimeFormatter` baru tersedia secara native mulai **Android API 26** (Android 8.0). Memanggil `java.time.LocalDate` tanpa *desugaring* pada `minSdk 24` akan memicu error Lint `NewApi` dan crash `NoClassDefFoundError` pada emulator API 24–25.
-- Material 3 `DatePicker` (`rememberDatePickerState()`) merepresentasikan tanggal terpilih sebagai **`selectedDateMillis: Long?` dalam zona waktu UTC tepat pukul `00:00:00Z`**.
-
-| Pendekatan | Kebutuhan Build | Kelebihan | Risiko / Kekurangan |
-| :--- | :--- | :--- | :--- |
-| **Opsi A (Direkomendasikan): `java.time.LocalDate` + Core Library Desugaring** | `isCoreLibraryDesugaringEnabled = true` di `compileOptions` + dependency `com.android.tools:desugar_jdk_libs` | Immutable, thread-safe, `DateTimeFormatter.ISO_LOCAL_DATE` secara native memvalidasi dan memformat persis `YYYY-MM-DD`, serta konversi `Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()` bebas bug pergeseran hari akibat timezone lokal. | Menambah satu dependency desugaring pada Gradle (sekitar beberapa ratus KB setelah build). |
-| **Opsi B (Fallback Tanpa Desugaring): `SimpleDateFormat("yyyy-MM-dd", Locale.US)` + `TimeZone.getTimeZone("UTC")`** | Tidak ada perubahan Gradle | Tidak menambah dependency apa pun, bekerja langsung di `minSdk 24`. | `SimpleDateFormat` tidak *thread-safe* (wajib instansiasi baru tiap pemanggilan), wajib memaksa `isLenient = false`, `Locale.US`, dan `TimeZone("UTC")` agar tanggal `DatePicker` tidak bergeser 1 hari. |
-
-**Keputusan Arsitektur (`DateUtils.kt`):**
-1. Menggunakan **Opsi A (`java.time.LocalDate` + Core Library Desugaring)** sebagai rancangan utama karena paling aman dari bug zona waktu dan validasi kalender kabisat, dengan verifikasi kompilasi dilakukan pada Tahap 1. Apabila pada Tahap 1 diputuskan untuk meminimalkan konfigurasi Gradle tanpa desugaring, implementasi internal `DateUtils` dapat diganti ke Opsi B tanpa mengubah tanda tangan fungsi (*method signature*) di `ViewModel` maupun UI:
-   - `fun utcMillisToIsoDate(utcMillis: Long): String` → menghasilkan `"YYYY-MM-DD"`.
-   - `fun isoDateToUtcMillis(isoDate: String?): Long?` → mengonversi `"YYYY-MM-DD"` kembali ke UTC millis untuk inisialisasi `DatePicker` saat mode Edit.
-   - `fun isValidIsoDateOrNull(value: String?): Boolean` → memastikan `null` atau valid `YYYY-MM-DD`.
-2. Di UI `HewanFormScreen`, field `tanggal_lahir` bersifat *read-only text field* yang membuka `DatePickerDialog` saat diklik, dilengkapi tombol **"Hapus Tanggal"** untuk mengembalikan nilai ke `null`. Pengguna tidak mengetik string tanggal bebas sehingga format API `YYYY-MM-DD` selalu terjaga.
-
-### 6.3 Protokol & Batasan Ketat Pengujian `DELETE`
-
-Untuk menjaga integritas data acuan di database MariaDB lokal selama pengembangan dan verifikasi:
-1. **Proteksi Data Uji ID `1`**: **DILARANG KERAS** menghapus record pengujian backend dengan **`id = 1`** (`TEST_UCP2_Domba_Garut`).
-2. **Isolasi Data Uji Hapus**: Pengujian operasi `DELETE /api/v1/hewan/:id` **hanya boleh dilakukan menggunakan record khusus sementara** yang baru dibuat untuk tujuan pengujian hapus (misalnya melalui `POST /api/v1/hewan` dengan nama berawalan `TEMP_DELETE_TEST_...`).
-3. **Persetujuan Eksplisit**: Baik dalam pengujian otomatis maupun verifikasi oleh agen/pengembang, **dilarang menjalankan request `DELETE` tanpa meminta dan memperoleh persetujuan eksplisit terlebih dahulu**.
+### 6.2 `AuthInterceptor`
+- **Validasi origin**: Memeriksa `scheme`, `host`, dan `port` request terhadap `BuildConfig.BASE_URL` agar JWT tidak pernah bocor ke origin eksternal.
+- **Exact public paths (`EXACT_PUBLIC_PATHS`)**: `/health`, `/api/v1/auth/login`, `/api/v1/auth/register` dicocokkan secara eksak (termasuk pencegahan path traversal `.`/`..`/`//`) dan tidak pernah diberi header `Authorization`.
+- **Protected endpoint allowlist**: Hanya menyisipkan `Authorization: Bearer <token>` bila segmen path berawal persis `["api", "v1", "hewan"]` (`/api/v1/hewan` dan turunannya).
+- Tidak pernah menghapus sesi secara sepihak di interceptor dan tidak pernah mencatat token ke log.
 
 ---
 
-## 7. Rancangan UI State dan Error Handling
+## 7. Retrofit, DTO, Mapper, & Repository Pattern
 
-### 7.1 Definisi UI State per Layar
+### 7.1 API Services & Kontrak Endpoint
+- **`AuthApiService`**:
+  - `POST auth/register` (`RegisterRequestDto` → `Response<ApiResponseDto<AccountDto>>`)
+  - `POST auth/login` (`LoginRequestDto` → `Response<AuthResponseDto>`)
+- **`HewanApiService`**:
+  - `GET hewan` → `Response<ApiResponseDto<List<HewanDto>>>`
+  - `GET hewan/{id}` → `Response<ApiResponseDto<HewanDto>>`
+  - `POST hewan` (`HewanRequestDto`) → `Response<ApiResponseDto<HewanDto>>`
+  - `PUT hewan/{id}` (`HewanRequestDto`) → `Response<ApiResponseDto<HewanDto>>`
+  - `DELETE hewan/{id}` → `Response<ApiResponseDto<Unit>>` (field `data` nullable karena backend tidak mengirim `data` pada DELETE)
 
-1. **`SessionUiState` (Root Navigation Gate)**
-   - `Checking`: Pembacaan awal DataStore sedang berlangsung; menahan komposisi layar terproteksi.
-   - `Authenticated(session: UserSession)`: Sesi valid & `cachedToken` telah siap di memori.
-   - `Unauthenticated`: Belum login atau sesi telah dibersihkan; arahkan ke `LoginRoute`.
+### 7.2 DTO, `DataMappers`, & `ApiErrorParser`
+- `NetworkClientFactory.defaultJson` mengaktifkan `ignoreUnknownKeys = true`. `HewanRequestDto.tanggalLahir` tidak memakai default value sehingga `null` tetap terserialisasi eksplisit sebagai `"tanggal_lahir": null`.
+- `ApiErrorResponseDto` **tidak** memetakan `errors[].value` untuk mencegah kebocoran input sensitif.
+- `ApiErrorParser` memprioritaskan parsing: root `message` → `errors[].msg` → fallback aman, dengan sanitasi pesan internal database/SQL/stack trace serta pembedaan antara `401` login (kredensial salah, `isSessionExpired = false`) dan `401`/`403` token kedaluwarsa (`isSessionExpired = true`).
+- `DataMappers` memetakan `AccountDto → Account`, `HewanDto → Hewan`, dan `ValidatedHewanData → HewanRequestDto` secara eksplisit.
 
-2. **`CatalogListUiState` (`HewanListScreen`)**
-   - `Loading`: Pengambilan awal daftar hewan sedang berlangsung.
-   - `Success(items: List<Hewan>, totalAllItems: Int, isRefreshing: Boolean = false)`:
-     - Jika `totalAllItems == 0`: tampilkan `EmptyStateView` (*"Belum ada data hewan ternak"*).
-     - Jika `totalAllItems > 0 && items.isEmpty()`: tampilkan `EmptyStateView` pencarian (*"Tidak ada hewan yang cocok dengan kata kunci/filter"*).
-   - `Error(message: String, isUnauthorized: Boolean = false)`: Menampilkan pesan kegagalan dan tombol **Coba Lagi**.
-
-3. **`HewanDetailUiState` (`HewanDetailScreen`)**
-   - `Loading` | `Success(hewan: Hewan, showDeleteDialog: Boolean, isDeleting: Boolean)` | `NotFound(message: String)` | `Error(message: String)`.
-
-4. **Pemisahan `FormInputState` & `SubmissionUiState` (`Login`, `Register`, `HewanForm`)**
-   - `FormInputState`: memegang nilai input setiap field beserta pesan validasi spesifik field (`usernameError`, `emailError`, `passwordError` atau `namaError`, `jenisError`, `hargaError`, `tanggalLahirError`).
-   - `SubmissionUiState`: `Idle` | `Submitting` | `Success(message: String)` | `Error(message: String)`.
-   - Ketika server menolak submit (misal `400 Email sudah digunakan` atau `401 Password salah`), hanya `SubmissionUiState` yang berubah menjadi `Error(message)`, sehingga seluruh teks yang sudah diketik pengguna di form **tetap utuh**.
-
-### 7.2 Matriks Error Handling (`ApiErrorParser`)
-
-| Skenario Error | Endpoint | Kode HTTP | Struktur Body Backend Aktual | Tindakan Aplikasi Android |
-| :--- | :--- | :---: | :--- | :--- |
-| Validasi Register gagal | `POST /api/v1/auth/register` | `400` | `{"success":false,"errors":[{"msg":"...","path":"...","value":"..."}]}` | Ekstrak daftar `errors[].msg`. **Abaikan `errors[].value`** (tidak dideklarasikan di DTO) agar password tidak tersimpan di objek error. |
-| Email / Username duplikat | `POST /api/v1/auth/register` | `400` | `{"message":"Email sudah digunakan"}` | Tampilkan `message` di Snackbar/banner form Register. |
-| Kredensial Login salah | `POST /api/v1/auth/login` | `401` | `{"message":"Password salah"}` / `{"message":"User tidak ditemukan"}` | Tampilkan `message` di form Login (`isUnauthorized = false`, tidak memicu clear session global). |
-| Token tidak dikirim | `/api/v1/hewan*` | `401` | `{"message":"Akses ditolak, token tidak ada"}` | Dicegah oleh `SessionManager.awaitInitialization()`; bila tetap terjadi dari server, panggil `clearSession()` → redirect ke Login. |
-| Token rusak / lewat 24 jam | `/api/v1/hewan*` | `403` | `{"message":"Token tidak valid atau kadaluarsa"}` | `HewanRepository` memanggil `clearSession()` → otomatis kembali ke `LoginScreen`. |
-| Detail ID tidak ditemukan | `GET /api/v1/hewan/:id` | `404` | `{"success":false,"message":"Hewan tidak ditemukan"}` | Petakan ke `HewanDetailUiState.NotFound(message)`. |
-| Update / Delete ID tidak ada | `PUT` / `DELETE /api/v1/hewan/:id` | **`400`** | `{"success":false,"message":"Hewan tidak ditemukan"}` | Baca `message` melalui `ApiErrorParser` (tidak bergantung pada kode `404` semata). |
-| Pelanggaran constraint DB | `POST` / `PUT /api/v1/hewan` | `400` / `500` | `{"success":false,"message":"notNull Violation..."}` | Dicegah `HewanValidator`; fallback disanitasi menjadi pesan ramah pengguna. |
-| Backend mati / Timeout | Semua endpoint | *(IOException)* | — | Tampilkan *"Tidak dapat terhubung ke server (10.0.2.2:3000). Pastikan backend Express menyala."* |
+### 7.3 Repositories (`AuthRepositoryImpl` & `HewanRepositoryImpl`)
+- `AuthRepositoryImpl`: Registrasi tidak mengubah sesi lokal; login berhasil memanggil `sessionManager.saveSession(token, account)` secara atomik; login gagal tidak pernah menghapus sesi valid; `logout()` memanggil `sessionManager.clearToken()`.
+- `HewanRepositoryImpl`: Seluruh operasi protected memanggil `sessionManager.awaitInitialization()` sebelum HTTP request. Jika `ApiErrorParser` menandai `isSessionExpired == true`, repository membersihkan sesi lokal secara aman dan mengembalikan `ApiResult.Error(..., isUnauthorized = true)`.
 
 ---
 
-## 8. Daftar Kandidat Dependency & Prosedur Verifikasi Build
+## 8. ViewModel, Immutable StateFlow UI State, & Concurrency
 
-> **Pernyataan Verifikasi Teknis:**  
-> Seluruh versi di bawah ini berstatus sebagai **Versi Kandidat (*Candidate Versions*)** hasil pencocokan spesifikasi terhadap konfigurasi project aktual (`Gradle 9.6.0`, `AGP 9.4.1` *Built-in Kotlin*, `Kotlin 2.2.10`, `compileSdk 37`, `minSdk 24`, `Compose BOM 2026.02.01`, `lifecycleRuntimeKtx 2.11.1`).  
-> **Kompatibilitas final TIDAK diklaim 100% sebelum seluruh dependency diverifikasi secara nyata melalui *Gradle Sync* dan kompilasi aktual (`./gradlew assembleDebug`) pada Tahap 1 implementasi.**
+Keempat ViewModel hanya bergantung pada interface repository domain, mengekspos immutable `data class` via `StateFlow`, menerima `CoroutineDispatcher` untuk unit test deterministik, dan selalu mempropagasikan `CancellationException`:
 
-### 8.1 Tabel Kandidat Plugin & Dependency
-
-#### A. Kandidat Gradle Plugin
-| Alias Catalog | Plugin ID | Versi Kandidat | Catatan Konfigurasi pada AGP `9.4.1` |
-| :--- | :--- | :---: | :--- |
-| `kotlin-serialization` | `org.jetbrains.kotlin.plugin.serialization` | **`2.2.10`** (`version.ref = "kotlin"`) | Mengikuti versi `kotlin = "2.2.10"` di `libs.versions.toml`. **Jangan** menambahkan plugin `org.jetbrains.kotlin.android` karena Kotlin sudah built-in di AGP `9.4.1`. |
-
-#### B. Kandidat Library Dependencies
-| Kategori | Artifact (`group:name`) | Versi Kandidat | Catatan Pemilihan & Rencana Fallback Saat Verifikasi Build |
-| :--- | :--- | :---: | :--- |
-| **ViewModel Compose** | `androidx.lifecycle:lifecycle-viewmodel-compose` | **`2.11.1`** | Mengacu pada `lifecycleRuntimeKtx = "2.11.1"` yang sudah ada di project. |
-| **Lifecycle Compose** | `androidx.lifecycle:lifecycle-runtime-compose` | **`2.11.1`** | Mengacu pada `lifecycleRuntimeKtx = "2.11.1"` (`collectAsStateWithLifecycle`). |
-| **Navigation Compose** | `androidx.navigation:navigation-compose` | **`2.9.7`** | Kandidat utama yang sejajar dengan `composeBom = "2026.02.01"` & mendukung rute `@Serializable`. *(Fallback jika diperlukan penyesuaian metadata saat sync: seri `2.9.x` sebelumnya atau `2.8.9`)*. |
-| **Coroutines Android** | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | **`1.10.2`** | Dipilih dibanding `1.11.0` karena `1.11.0` menargetkan Kotlin `2.2.20+`, sedangkan project memakai Kotlin `2.2.10`. |
-| **Kotlinx Serialization** | `org.jetbrains.kotlinx:kotlinx-serialization-json` | **`1.9.0`** | Kandidat utama untuk Kotlin `2.2.x`. *(Fallback jika terjadi kendala resolusi: `1.8.1`)*. |
-| **Retrofit Core** | `com.squareup.retrofit2:retrofit` | **`2.11.0`** | Kandidat stabil untuk `minSdk 24` & `Java 11`. |
-| **Retrofit Serialization** | `com.squareup.retrofit2:converter-kotlinx-serialization` | **`2.11.0`** | Seversi dengan `retrofit` (`2.11.0`). |
-| **OkHttp Core** | `com.squareup.okhttp3:okhttp` | **`4.12.0`** | Kandidat stabil non-KMP untuk Android. |
-| **OkHttp Logging** | `com.squareup.okhttp3:logging-interceptor` | **`4.12.0`** | Seversi dengan `okhttp` (`4.12.0`), mendukung `redactHeader("Authorization")`. |
-| **DataStore Preferences** | `androidx.datastore:datastore-preferences` | **`1.2.1`** | Kandidat utama penyimpanan sesi. *(Fallback konservatif bila terjadi isu metadata saat sync: `1.1.7`)*. |
-| **Core Library Desugaring** *(untuk `java.time.LocalDate` di `minSdk 24`)* | `com.android.tools:desugar_jdk_libs` | **`2.1.5`** | Dipasang dengan konfigurasi `coreLibraryDesugaring(...)` jika menggunakan Opsi A (`java.time.LocalDate`). Diverifikasi terhadap AGP `9.4.1` saat Gradle Sync Tahap 1. |
-
-### 8.2 Prosedur Verifikasi Wajib pada Tahap Implementasi
-1. Tambahkan daftar kandidat ke `gradle/libs.versions.toml`, root `build.gradle.kts`, dan `app/build.gradle.kts`.
-2. Jalankan **Gradle Sync** dan perintah kompilasi aktual (`./gradlew :app:compileDebugKotlin` / `./gradlew :app:assembleDebug`).
-3. Periksa tidak adanya:
-   - Konflik versi plugin AGP `9.4.1` (*Built-in Kotlin*) dengan `kotlin-serialization`.
-   - Error *incompatible Kotlin binary metadata version* terhadap compiler `2.2.10`.
-   - Peringatan Lint `NewApi` pada pemakaian `java.time.LocalDate` dengan `minSdk = 24`.
-4. Jika salah satu kandidat gagal sync atau gagal kompilasi, terapkan versi *fallback* pada tabel di atas dan dokumentasikan versi aktual yang lulus build sebelum lanjut ke Tahap 2.
+| ViewModel | UI State | Proteksi Konkurensi & Fitur Utama |
+|---|---|---|
+| `AuthViewModel` | `AuthUiState` (`sessionStatus: SessionStatus`, `currentAccount`, `isLoading`, field errors, `errorMessage`, `successMessage`, `isRegisterSuccess`) | Observasi reaktif `hasActiveSession()` + `combine(tokenFlow, currentAccountFlow)`; anti duplicate submission (`activeSubmitJob` + `submitGeneration`); token tidak pernah masuk UI state. |
+| `HewanListViewModel` | `HewanListUiState` (`isLoading`, `isRefreshing`, `hasLoaded`, `allItems`, `filteredItems`, `searchQuery`, `selectedStatus`, `errorMessage`, `isUnauthorized`) | Request generation ID (`loadGeneration`) mencegah response lama menimpa state baru; pemisahan `allItems` vs `filteredItems` untuk pencarian nama/jenis & filter status; refresh gagal mempertahankan data lama. |
+| `HewanDetailViewModel` | `HewanDetailUiState` (`hewanId`, `isLoading`, `isRefreshing`, `isDeleting`, `isDeleted`, `hewan`, `errorMessage`, `isNotFound`, `isUnauthorized`, `successMessage`) | Terpisah `loadGeneration` & `deleteGeneration`; memblokir `deleteHewan()` jika `isLoading`, `isNotFound`, `hewan == null`, atau ID tidak cocok; hasil load tertunda tidak dapat menghidupkan kembali data setelah delete sukses. |
+| `HewanFormViewModel` | `HewanFormUiState` (`mode`, `editingId`, `isLoadingInitialData`, `isInitialDataLoaded`, field inputs & errors, `isSubmitting`, `isSubmitSuccess`, `submittedHewan`, `successMessage`, `errorMessage`, `isUnauthorized`) | `formSessionGeneration` & `submitGeneration`; snapshot mode/ID saat submit; mode `EDIT` memblokir submit jika `isInitialDataLoaded == false`; validasi melalui `HewanValidator`; mempertahankan input pengguna saat submit gagal. |
 
 ---
 
-## 9. Rancangan Konfigurasi AndroidManifest & Network Security
+## 9. Navigation Compose, Session Gate, & Back Stack
 
-Saat implementasi Tahap 1 dijalankan, konfigurasi manifest dan keamanan jaringan disusun sebagai berikut:
-
-### 9.1 `app/src/main/AndroidManifest.xml`
-- Menambahkan `<uses-permission android:name="android.permission.INTERNET" />`.
-- Mendaftarkan `android:name=".TernakKUApplication"` pada `<application>`.
-- Mendaftarkan `android:networkSecurityConfig="@xml/network_security_config"` pada `<application>` (**tanpa** `android:usesCleartextTraffic="true"`).
-- Mempertahankan `android:windowSoftInputMode="adjustResize"` yang sudah ada pada `.MainActivity`.
-
-### 9.2 `app/src/main/res/xml/network_security_config.xml` (Default / Produksi — HTTPS Only)
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-</network-security-config>
-```
-
-### 9.3 `app/src/debug/res/xml/network_security_config.xml` (Khusus Development — Emulator Host `10.0.2.2` Only)
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.0.2.2</domain>
-    </domain-config>
-</network-security-config>
-```
+- **`TernakKURoutes`**: Mendefinisikan konstanta route `login`, `register`, `hewan_list`, `hewan_create`, `hewan_detail/{hewanId}`, `hewan_edit/{hewanId}` (`NavType.IntType`, default `-1`), helper `hewanDetail(id)` & `hewanEdit(id)` dengan `require(hewanId > 0)`, serta key `SavedStateHandle` (`prefilled_email`, `hewan_list_needs_refresh`). Password dan token tidak pernah masuk ke argumen navigasi.
+- **Shared `AuthViewModel` & Session Gate (`TernakKUNavHost`)**:
+  - Satu instance `AuthViewModel` dibuat pada level `TernakKUNavHost` dan dibagikan ke `LoginScreen`, `RegisterScreen`, session observer, serta `onLogoutClick`.
+  - Selama `SessionStatus.CHECKING`, `SessionCheckingScreen` ditampilkan sehingga `LoginScreen` tidak pernah berkedip bagi pengguna yang sudah login.
+  - Perubahan `SessionStatus` mengarahkan secara reaktif ke `HEWAN_LIST` (`AUTHENTICATED`) atau `LOGIN` (`UNAUTHENTICATED`) menggunakan `popUpTo(navController.graph.id) { inclusive = true }` dan `launchSingleTop = true`.
+  - `handleUnauthorized` bersifat idempoten untuk mencegah *double navigation*.
+- **Back Stack & Sinkronisasi Data**:
+  - `Login → Register → Login`: menyimpan `prefilledEmail` ke `previousBackStackEntry.savedStateHandle` lalu `popBackStack()` sehingga tombol Back dari Login tidak kembali ke Register. `LoginScreen` menggunakan `LaunchedEffect(initialEmail)` agar email tetap terisi meski `Login` direstorasi dari `SaveableStateHolder`.
+  - `HewanList ↔ Detail / Create / Edit`: `onCreateSuccess`, `onEditSuccess`, dan `onDeleteSuccess` menyetel `KEY_HEWAN_LIST_NEEDS_REFRESH = true` pada back stack entry `HEWAN_LIST`. Saat `HEWAN_LIST` aktif kembali, flag segera direset ke `false` dan `hewanListViewModel.refresh()` dipanggil tepat satu kali. Navigasi biasa tanpa mutasi tidak memicu refresh.
+  - Pasca-logout, back stack dibersihkan sehingga tombol Back tidak dapat membuka kembali halaman Hewan.
 
 ---
 
-## 10. Tahapan Implementasi Final Berdasarkan Prioritas & Ketergantungan
+## 10. Validasi Input, Tanggal Lahir, & Protokol DELETE
 
-Implementasi dieksekusi secara bertahap dari lapisan fondasi ke lapisan UI (*bottom-up*), dengan gerbang verifikasi kompilasi di setiap tahap:
+- **`AuthValidator`**: Memvalidasi username (`>= 3` karakter tanpa spasi), format email, dan panjang password (`>= 8` karakter untuk register; wajib diisi untuk login).
+- **`HewanValidator`**:
+  - Memvalidasi `nama` (wajib), `jenis` (wajib), `harga` (bilangan bulat `Int > 0`), `status` (`tersedia`/`terjual`), dan `tanggalLahir` (opsional; kosong/whitespace menjadi `null`).
+  - Menerima parameter deterministik `today: LocalDate = LocalDate.now()` dan **menolak tanggal lahir setelah hari ini** (`parsedDate.isAfter(today)` → `"Tanggal lahir tidak boleh melebihi hari ini"`).
+- **`DateUtils` & `DatePicker`**:
+  - Menggunakan `java.time.LocalDate` (terdesugar untuk `minSdk 24`) dengan `DateTimeFormatter.ofPattern("uuuu-MM-dd", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)` serta konversi UTC millis bebas pergeseran zona waktu.
+  - Pada `HewanFormContent` (Create & Edit), field tanggal lahir mendukung input teks `yyyy-MM-dd`, tombol hapus tanggal, serta Material 3 `DatePickerDialog` dengan `SelectableDates` yang membatasi pilihan hingga hari ini (`!selectedDate.isAfter(today)` dan `year <= today.year`).
+- **Protokol `DELETE` Backend**:
+  - Di UI, tombol **Hapus** memakai warna merah destruktif + ikon trash dan selalu membuka `DeleteHewanConfirmationDialog` yang menyebutkan nama hewan (`Batal` netral, `Ya, Hapus` merah dengan loading & anti double-submit).
+  - Untuk pengujian ke database lokal backend, record acuan `id = 1` dilarang dihapus; pengujian DELETE hanya boleh pada data sementara dengan persetujuan eksplisit.
 
-### Tahap 1 — Setup BuildConfig, Kandidat Dependency, Network Security, & Verifikasi Build
-- **Prasyarat**: Blueprint disetujui.
-- **Pekerjaan**:
-  1. Mengaktifkan `buildConfig = true` serta mendefinisikan `BuildConfig.BASE_URL` untuk `debug` (`"http://10.0.2.2:3000/api/v1/"`) dan `release` (HTTPS).
-  2. Mengaktifkan Core Library Desugaring (`isCoreLibraryDesugaringEnabled = true`) dan mendaftarkan kandidat dependency di `libs.versions.toml` & `build.gradle.kts`.
-  3. Menambahkan `network_security_config.xml` pada `src/main/res/xml/` (HTTPS-only) dan `src/debug/res/xml/` (cleartext terbatas `10.0.2.2`), serta memperbarui `AndroidManifest.xml` (`INTERNET` & `TernakKUApplication` stub).
-  4. **Gate Verifikasi 1**: Jalankan *Gradle Sync* dan `./gradlew :app:assembleDebug` hingga benar-benar sukses sebelum menulis logika fitur.
+---
 
-### Tahap 2 — Domain Layer, DateUtils (`minSdk 24`), & Client-Side Validators
-- **Prasyarat**: Tahap 1 lulus build.
-- **Pekerjaan**:
-  1. Membuat `ApiResult<T>`, `StatusHewan`, `UserSession`, dan domain model `Hewan`.
-  2. Mengimplementasikan `DateUtils` berbasis `java.time.LocalDate` (terdesugar untuk `minSdk 24`) dengan format ketat `YYYY-MM-DD`.
-  3. Mengimplementasikan `AuthValidator` dan `HewanValidator` (termasuk unit test lokal sederhana untuk aturan validasi & format tanggal).
+## 11. Dependency Final (`gradle/libs.versions.toml`)
 
-### Tahap 3 — SessionManager (DataStore) & Remote Network Layer
-- **Prasyarat**: Tahap 2 selesai.
-- **Pekerjaan**:
-  1. Mengimplementasikan `SessionManager` dengan `AtomicReference<String?>`, `CompletableDeferred` initialization barrier, `Mutex`, dan `StateFlow<SessionUiState>` (`Checking`, `Authenticated`, `Unauthenticated`).
-  2. Membuat seluruh Request DTO & Response DTO (`@Serializable`, mengabaikan `errors[].value`) beserta mapper `toDomain()`.
-  3. Mengimplementasikan `AuthInterceptor` (tanpa `runBlocking`), `ApiErrorParser`, `AuthApiService`, `HewanApiService`, dan `NetworkClientFactory` berbasis `BuildConfig.BASE_URL`.
+| Plugin / Library | Artifact / ID | Versi Final |
+|---|---|---|
+| Android Application Plugin | `com.android.application` | `9.4.1` |
+| Kotlin Compose & Serialization Plugins | `org.jetbrains.kotlin.plugin.compose`, `kotlin.serialization` | `2.2.10` |
+| Compose BOM & Material 3 | `androidx.compose:compose-bom`, `material3` | `2026.02.01` |
+| Activity Compose & Core KTX | `androidx.activity:activity-compose`, `androidx.core:core-ktx` | `1.13.0`, `1.19.1` |
+| Lifecycle (`runtime-ktx`, `viewmodel-compose`, `runtime-compose`) | `androidx.lifecycle:*` | `2.11.1` |
+| Navigation Compose | `androidx.navigation:navigation-compose` | `2.9.7` |
+| Coroutines Android | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | `1.10.2` |
+| Kotlinx Serialization JSON | `org.jetbrains.kotlinx:kotlinx-serialization-json` | `1.9.0` |
+| Retrofit & Kotlinx Converter | `com.squareup.retrofit2:retrofit`, `converter-kotlinx-serialization` | `2.11.0` |
+| OkHttp & Logging Interceptor | `com.squareup.okhttp3:okhttp`, `logging-interceptor` | `4.12.0` |
+| DataStore Preferences | `androidx.datastore:datastore-preferences` | `1.2.1` |
+| Core Library Desugaring | `com.android.tools:desugar_jdk_libs` | `2.1.5` |
+| Testing (`junit`, `androidx.test.ext:junit`, `espresso-core`, `ui-test-junit4`) | JUnit 4 / AndroidX Test / Compose UI Test | `4.13.2`, `1.3.0`, `3.7.0`, BOM |
 
-### Tahap 4 — Repository Layer & Manual DI (`AppContainer`)
-- **Prasyarat**: Tahap 3 selesai.
-- **Pekerjaan**:
-  1. Mengimplementasikan `AuthRepository` (`register`, `login`, `logout`, `checkHealth`).
-  2. Mengimplementasikan `HewanRepository` dengan `sessionManager.awaitInitialization()` sebelum setiap panggilan terproteksi serta auto `clearSession()` pada HTTP `401`/`403`.
-  3. Merakit `AppContainer`, `TernakKUApplication`, dan `AppViewModelProvider`.
+---
 
-### Tahap 5 — Fitur Authentication & Root Navigation Session Gate
-- **Prasyarat**: Tahap 4 selesai.
-- **Pekerjaan**:
-  1. Membuat `TernakKURoutes`, `SessionViewModel`, dan `TernakKUNavHost` yang menahan akses layar terproteksi saat `SessionUiState.Checking` dan mengarahkan otomatis antara `LoginRoute` vs `HewanListRoute`.
-  2. Mengimplementasikan `LoginViewModel`, `LoginScreen`, `RegisterViewModel`, dan `RegisterScreen`, lalu menghubungkannya ke `MainActivity`.
-  3. **Gate Verifikasi 2 (di Android Emulator)**: Uji koneksi ke `http://10.0.2.2:3000/api/v1/`, alur Register, Login, penyimpanan sesi DataStore, dan persistensi login saat aplikasi di-*restart*.
+## 12. Ringkasan Hasil Pengujian Terakhir
 
-### Tahap 6 — Katalog Hewan (Read List, Reactive Search/Filter, & Logout)
-- **Prasyarat**: Tahap 5 terverifikasi di Emulator.
-- **Pekerjaan**:
-  1. Membuat komponen UI reusable (`LoadingStateView`, `ErrorStateView`, `EmptyStateView`, `StatusBadge`).
-  2. Mengimplementasikan `HewanListViewModel` (`GET /api/v1/hewan` + `StateFlow` `combine` untuk pencarian `nama`/`jenis` & filter `StatusHewan`) dan `HewanListScreen` (termasuk aksi Logout).
-  3. **Gate Verifikasi 3 (di Android Emulator)**: Pastikan record uji yang ada di backend (`id = 1`) tampil akurat tanpa dimodifikasi/dihapus, pencarian & filter status berfungsi reaktif, dan Logout membersihkan sesi.
+Hasil verifikasi terakhir pada lingkungan pengembangan Windows + emulator `Pixel_10(AVD) - 17` *(hasil aktual dapat bergantung pada environment)*:
 
-### Tahap 7 — Detail, Create, Update, & Delete Hewan
-- **Prasyarat**: Tahap 6 selesai.
-- **Pekerjaan**:
-  1. Mengimplementasikan `HewanFormViewModel` & `HewanFormScreen` (dengan Material 3 `DatePickerDialog` → `DateUtils` `YYYY-MM-DD` dan pemilih `StatusHewan`) untuk mode **Tambah** (`POST`) dan **Edit** (`PUT`).
-  2. Mengimplementasikan `HewanDetailViewModel`, `HewanDetailScreen`, dan `ConfirmDeleteDialog` untuk **Detail** (`GET /{id}`) dan **Hapus** (`DELETE /{id}`).
-  3. Menghubungkan sinkronisasi refresh daftar/detail berbasis `SavedStateHandle`.
-
-### Tahap 8 — Verifikasi End-to-End di Android Emulator (Dengan Protokol Aman Database)
-- **Prasyarat**: Tahap 7 selesai & backend Express aktif di port `3000`.
-- **Pekerjaan**:
-  1. Menguji alur lengkap: `Register` → `Login` → `Read List` → `Search & Filter` → `Create` (membuat record uji baru khusus) → `Read Detail` → `Update` (pada record uji baru tersebut).
-  2. **Khusus Pengujian `DELETE`**:
-     - **Tidak pernah menyentuh atau menghapus record `id = 1`**.
-     - Meminta persetujuan terlebih dahulu sebelum menjalankan penghapusan pada record uji sementara yang baru dibuat pada langkah sebelumnya.
-  3. Menguji penanganan error (`400` validasi, `401` login gagal, `403` simulasi token invalid → auto-redirect Login, dan penanganan saat server dimatikan sementara).
+| Suite Pengujian | Perintah Gradle | Hasil Terakhir |
+|---|---|---|
+| **Local Unit Tests** | `.\gradlew.bat :app:testDebugUnitTest` | **115 passed**, 0 failed, 0 skipped (Domain validators & `DateUtils`, `SessionManager`, `AuthInterceptor`, `ApiErrorParser`, DTOs, Repositories, 4 ViewModels, `HewanFormatters`) |
+| **Instrumented Tests** | `.\gradlew.bat :app:connectedDebugAndroidTest` | **28 passed**, 0 failed, 0 skipped (`TernakKUApplicationTest` 1, `TernakKUNavHostTest` 10, `LoginScreenTest` 3, `RegisterScreenTest` 3, `HewanListScreenTest` 2, `HewanDetailScreenTest` 2, `HewanFormScreenTest` 3, `SkeletonLoadingUiTest` 3, `ExampleInstrumentedTest` 1) |
+| **Debug & Release Build** | `.\gradlew.bat :app:assembleDebug :app:assembleRelease` | **BUILD SUCCESSFUL** (merged debug manifest memakai `networkSecurityConfig` debug; merged release manifest memakai `usesCleartextTraffic="false"` tanpa config debug) |
