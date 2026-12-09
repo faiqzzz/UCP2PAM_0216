@@ -15,8 +15,8 @@ import retrofit2.http.POST
  *
  * Catatan:
  * - Path relatif `auth/register` dan `auth/login` (tanpa leading `/`) di-resolve terhadap
- *   `BuildConfig.BASE_URL` (`http://10.0.2.2:3000/api/v1/`).
- * - Path absolut `/health` (dengan leading `/`) di-resolve ke root host (`http://10.0.2.2:3000/health`).
+ *   `BuildConfig.BASE_URL` (debug: `http://127.0.0.1:3000/api/v1/` via `adb reverse tcp:3000 tcp:3000`).
+ * - Path absolut `/health` (dengan leading `/`) di-resolve ke root host (debug: `http://127.0.0.1:3000/health`).
  */
 interface AuthApiService {
 
