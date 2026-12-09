@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import okio.Path.Companion.toPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -43,7 +44,7 @@ class SessionManagerTest {
     val tempFolder = TemporaryFolder()
 
     private fun runSuspendTest(block: suspend (File, CoroutineScope) -> Unit) {
-        val testFile = tempFolder.newFile("session_${UUID.randomUUID()}.preferences_pb")
+        val testFile = File(tempFolder.root, "session_${UUID.randomUUID()}.preferences_pb")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val future = CompletableFuture<Unit>()
 
@@ -116,9 +117,9 @@ class SessionManagerTest {
 
     @Test
     fun saveSessionAndClearToken_managesAccountAndClearsEverythingCleanly() = runSuspendTest { file, scope ->
-        val dataStore = PreferenceDataStoreFactory.create(
+        val dataStore = PreferenceDataStoreFactory.createWithPath(
             scope = scope,
-            produceFile = { file }
+            produceFile = { file.absolutePath.toPath() }
         )
         val sessionManager = SessionManager(dataStore = dataStore, appScope = scope)
 

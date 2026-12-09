@@ -40,7 +40,7 @@ class AuthInterceptorTest {
         initialToken: String? = null,
         block: (SessionManager) -> Unit
     ) {
-        val file: File = tempFolder.newFile("interceptor_${UUID.randomUUID()}.preferences_pb")
+        val file = File(tempFolder.root, "interceptor_${UUID.randomUUID()}.preferences_pb")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val future = CompletableFuture<SessionManager>()
 
