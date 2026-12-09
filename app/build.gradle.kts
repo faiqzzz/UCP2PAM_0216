@@ -73,3 +73,81 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+abstract class AdbReverseDebugTask : DefaultTask() {
+    @get:Internal
+    abstract val adbExecutable: RegularFileProperty
+
+    @get:Input
+    abstract val port: Property<Int>
+
+    @TaskAction
+    fun configureReverse() {
+        val adbFile = adbExecutable.orNull?.asFile
+        if (adbFile == null || !adbFile.exists()) {
+            logger.warn("[adbReverseDebug] adb executable not found; skipping adb reverse.")
+            return
+        }
+
+        val devicesProcess = ProcessBuilder(adbFile.absolutePath, "devices")
+            .redirectErrorStream(true)
+            .start()
+        val devicesOutput = devicesProcess.inputStream.bufferedReader().use { it.readText() }
+        val devicesExit = devicesProcess.waitFor()
+        if (devicesExit != 0) {
+            logger.warn("[adbReverseDebug] Failed to query adb devices (exit=$devicesExit); skipping.")
+            return
+        }
+
+        val onlineSerials = devicesOutput
+            .lineSequence()
+            .drop(1)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val parts = line.split(Regex("\\s+"))
+                if (parts.size >= 2 && parts[1] == "device") parts[0] else null
+            }
+            .toList()
+
+        if (onlineSerials.isEmpty()) {
+            logger.lifecycle("[adbReverseDebug] No online Android device/emulator detected; skipping adb reverse.")
+            return
+        }
+
+        val reverseSpec = "tcp:${port.get()}"
+        for (serial in onlineSerials) {
+            val reverseProcess = ProcessBuilder(
+                adbFile.absolutePath,
+                "-s",
+                serial,
+                "reverse",
+                reverseSpec,
+                reverseSpec
+            )
+                .redirectErrorStream(true)
+                .start()
+            val reverseOutput = reverseProcess.inputStream.bufferedReader().use { it.readText().trim() }
+            val reverseExit = reverseProcess.waitFor()
+            if (reverseExit == 0) {
+                logger.lifecycle("[adbReverseDebug] Applied 'adb -s $serial reverse $reverseSpec $reverseSpec'")
+            } else {
+                logger.warn("[adbReverseDebug] Failed for $serial (exit=$reverseExit): $reverseOutput")
+            }
+        }
+    }
+}
+
+val adbReverseDebug = tasks.register<AdbReverseDebugTask>("adbReverseDebug") {
+    group = "TernakKU"
+    description = "Applies 'adb reverse tcp:3000 tcp:3000' on connected devices/emulators for debug builds."
+    adbExecutable.set(androidComponents.sdkComponents.adb)
+    port.set(3000)
+    outputs.upToDateWhen { false }
+}
+
+tasks.configureEach {
+    if (name == "assembleDebug" || name == "installDebug") {
+        dependsOn(adbReverseDebug)
+    }
+}
