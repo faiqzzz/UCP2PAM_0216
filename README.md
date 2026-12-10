@@ -37,6 +37,35 @@ Repository ini terdiri dari dua branch utama:
 
 ---
 
+## 📱 App Screenshots
+
+Berikut tampilan antarmuka aplikasi Android **TernakKU**:
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/register.png" alt="Register — Buat Akun Baru" width="260" /><br />
+      <sub><strong>Register</strong> — Halaman Buat Akun Baru (username, email, dan password minimal 8 karakter).</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/login.png" alt="Login — Masuk ke Akun" width="260" /><br />
+      <sub><strong>Login</strong> — Halaman Masuk ke Akun dengan autentikasi JWT dan toggle visibilitas password.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/home.png" alt="Home — Daftar Hewan" width="260" /><br />
+      <sub><strong>Home / Daftar Hewan</strong> — Pencarian real-time, filter status, ringkasan statistik, dan katalog ternak.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/add-animal.png" alt="Tambah Hewan" width="260" /><br />
+      <sub><strong>Tambah Hewan</strong> — Form input data ternak, pilihan tanggal lahir, dan pemilih status ketersediaan.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 3. Tech Stack
 
 Versi dependency mengacu langsung pada `gradle/libs.versions.toml` dan `app/build.gradle.kts`:
